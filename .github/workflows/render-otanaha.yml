@@ -34,24 +34,33 @@ jobs:
           npm run typecheck
           npm run check
 
-      - name: Render QA stills (Bagian 1 key frames + 14-phrase storyboard)
+      - name: Bundle Remotion once
+        run: npx remotion bundle examples/otanaha/index.ts --out-dir=out/bundle
+
+      - name: Render QA stills (7 B1 key frames + 14-phrase storyboard)
         run: |
           mkdir -p out/stills out/storyboard
           for F in 20 55 120 245 335 450 530; do
-            npx remotion still examples/otanaha/index.ts OtanahaB1 "out/stills/b1_f${F}.png" --frame=${F} --scale=0.5 --gl=swangle --timeout=120000
+            npx remotion still out/bundle OtanahaB1 "out/stills/b1_f${F}.png" --frame=${F} --scale=0.5 --gl=swangle --timeout=120000
           done
-          for S in $(seq 0 13); do
-            npx remotion still examples/otanaha/index.ts OtanahaStory "out/storyboard/frasa_$((S+1)).png" --frame=${S} --scale=0.5 --gl=swangle --timeout=120000
-          done
+          npx remotion render out/bundle OtanahaStory out/storyboard --sequence --image-format=png --scale=0.5 --gl=swangle --concurrency=4 --timeout=120000
 
-      - name: Render Bagian 1 preview WA (720x1280)
+      - name: Render Bagian 1 MASTER HD (1080x1920) & WA preview (720x1280)
         run: |
-          npx remotion render examples/otanaha/index.ts OtanahaB1 out/otanaha-b1-wa-720x1280.mp4 --scale=0.6667 --gl=swangle --concurrency=2 --timeout=180000
+          npx remotion render out/bundle OtanahaB1 out/otanaha-b1-master-1080x1920.mp4 --gl=swangle --concurrency=4 --timeout=180000
+          ffmpeg -y -i out/otanaha-b1-master-1080x1920.mp4 -vf "scale=720:1280:flags=lanczos" -c:v libx264 -crf 21 -preset medium -pix_fmt yuv420p -movflags +faststart out/otanaha-b1-wa-720x1280.mp4
+          echo "=== FFPROBE MASTER ==="
+          ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_rate,nb_frames,duration -of default=noprint_wrappers=1 out/otanaha-b1-master-1080x1920.mp4
+          echo "=== FFPROBE WA ==="
           ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_rate,nb_frames,duration -of default=noprint_wrappers=1 out/otanaha-b1-wa-720x1280.mp4
 
       - name: Upload render outputs
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: otanaha-b1-preview-and-stills
-          path: out/
+          path: |
+            out/stills
+            out/storyboard
+            out/*.mp4
           retention-days: 7
