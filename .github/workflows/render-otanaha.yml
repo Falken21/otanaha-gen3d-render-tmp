@@ -1,0 +1,57 @@
+name: Render Otanaha Gen3D
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "otanaha-src.zip"
+      - ".github/workflows/render-otanaha.yml"
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Unpack source archive
+        run: unzip -o otanaha-src.zip
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Fetch CC0 PBR textures & HDRI skies
+        run: node scripts/fetch_assets.mjs
+
+      - name: Typecheck & automated Gen3D QA checks
+        run: |
+          npm run typecheck
+          npm run check
+
+      - name: Render QA stills (Bagian 1 key frames + 14-phrase storyboard)
+        run: |
+          mkdir -p out/stills out/storyboard
+          for F in 20 55 120 245 335 450 530; do
+            npx remotion still examples/otanaha/index.ts OtanahaB1 "out/stills/b1_f${F}.png" --frame=${F} --scale=0.5 --gl=swangle --timeout=120000
+          done
+          for S in $(seq 0 13); do
+            npx remotion still examples/otanaha/index.ts OtanahaStory "out/storyboard/frasa_$((S+1)).png" --frame=${S} --scale=0.5 --gl=swangle --timeout=120000
+          done
+
+      - name: Render Bagian 1 preview WA (720x1280)
+        run: |
+          npx remotion render examples/otanaha/index.ts OtanahaB1 out/otanaha-b1-wa-720x1280.mp4 --scale=0.6667 --gl=swangle --concurrency=2 --timeout=180000
+          ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_rate,nb_frames,duration -of default=noprint_wrappers=1 out/otanaha-b1-wa-720x1280.mp4
+
+      - name: Upload render outputs
+        uses: actions/upload-artifact@v4
+        with:
+          name: otanaha-b1-preview-and-stills
+          path: out/
+          retention-days: 7
